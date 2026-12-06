@@ -31,8 +31,9 @@ class DocumentEmbedding(Base):
     __table_args__ = (
         UniqueConstraint(
             "knowledge_document_id",
+            "ingestion_version",
             "chunk_index",
-            name="uq_document_embeddings_document_chunk",
+            name="uq_document_embeddings_document_version_chunk",
         ),
         CheckConstraint(
             "chunk_index >= 0",
@@ -67,6 +68,8 @@ class DocumentEmbedding(Base):
         Integer,
         nullable=False,
     )
+
+    ingestion_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
 
     chunk_text: Mapped[str] = mapped_column(
         Text,

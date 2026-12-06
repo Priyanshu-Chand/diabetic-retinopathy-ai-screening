@@ -3,5 +3,4 @@ export const APP_NAME = 'RetinaCare'
 
 export const STORAGE_KEYS = {
   apiToken: 'retinacare.api.access-token',
-  demoSession: 'retinacare.demo.session',
 }

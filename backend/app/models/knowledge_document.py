@@ -4,9 +4,12 @@ from datetime import date, datetime
 from typing import Optional
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
+    ForeignKey,
+    Integer,
     String,
     Text,
     func,
@@ -25,6 +28,10 @@ class KnowledgeDocument(Base):
             "source_type IN ('GUIDELINE', 'RESEARCH_PAPER', "
             "'MEDICAL_REFERENCE', 'OTHER')",
             name="ck_knowledge_documents_valid_source_type",
+        ),
+        CheckConstraint(
+            "verification_status IN ('UNVERIFIED', 'APPROVED', 'REJECTED')",
+            name="ck_knowledge_documents_verification_status",
         ),
         CheckConstraint(
             "status IN ('PENDING', 'PROCESSING', 'PROCESSED', "
@@ -82,6 +89,22 @@ class KnowledgeDocument(Base):
     description: Mapped[Optional[str]] = mapped_column(
         Text,
         nullable=True,
+    )
+
+    source_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+    uploaded_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+    verification_status: Mapped[str] = mapped_column(
+        String(20), default="UNVERIFIED", server_default="UNVERIFIED", nullable=False
+    )
+
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+
+    current_ingestion_version: Mapped[int] = mapped_column(
+        Integer, default=1, server_default="1", nullable=False
     )
 
     status: Mapped[str] = mapped_column(

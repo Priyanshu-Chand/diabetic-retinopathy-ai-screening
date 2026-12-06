@@ -1,5 +1,6 @@
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from backend.app.database.connection import engine
@@ -8,6 +9,10 @@ from backend.app.routes.auth import router as auth_router
 from backend.app.routes.patients import router as patients_router
 from backend.app.routes.images import router as images_router
 from backend.app.routes.predictions import router as predictions_router
+from backend.app.routes.knowledge import router as knowledge_router
+from backend.app.routes.reports import router as reports_router
+from backend.app.routes.doctor_reviews import router as doctor_reviews_router
+from backend.app.routes.clinical_access import router as clinical_access_router
 
 
 app = FastAPI(
@@ -25,6 +30,10 @@ app.include_router(auth_router)
 app.include_router(patients_router)
 app.include_router(images_router)
 app.include_router(predictions_router)
+app.include_router(knowledge_router)
+app.include_router(reports_router)
+app.include_router(doctor_reviews_router)
+app.include_router(clinical_access_router)
 
 
 @app.get("/")
@@ -43,14 +52,16 @@ def health_check():
 
         return {
             "status": "healthy",
+            "application": "available",
             "database": "connected"
         }
 
     except Exception:
-        raise HTTPException(
+        return JSONResponse(
             status_code=503,
-            detail={
-                "status": "unhealthy",
-                "database": "disconnected"
-            }
+            content={
+                "status": "degraded",
+                "application": "available",
+                "database": "unavailable",
+            },
         )

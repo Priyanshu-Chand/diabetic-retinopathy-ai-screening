@@ -13,6 +13,7 @@ from backend.app.models.prediction import Prediction
 from backend.app.models.report import Report, ReportVersion
 from backend.app.models.knowledge_document import KnowledgeDocument
 from backend.app.models.document_embedding import DocumentEmbedding
+from backend.app.models.clinical_workflow import DoctorCarePlan, DoctorPatientAccess, DoctorReview
 
 config = context.config
 

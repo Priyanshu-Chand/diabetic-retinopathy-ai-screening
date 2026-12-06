@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: {
     host: '0.0.0.0',
-    proxy: Object.fromEntries(['/auth', '/patients', '/images', '/predictions'].map((path) => [path, { target: apiOrigin, changeOrigin: true }])),
+    proxy: Object.fromEntries(['/auth', '/patients', '/images', '/predictions', '/reports', '/knowledge', '/health', '/doctor', '/clinical-access'].map((path) => [path, { target: apiOrigin, changeOrigin: true }])),
   },
   }
 })

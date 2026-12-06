@@ -25,7 +25,7 @@ apiClient.interceptors.response.use(
       ? detail
       : Array.isArray(detail)
         ? detail.map((item) => item.msg).filter(Boolean).join(' ')
-        : error?.code === 'ECONNABORTED'
+          : ['ECONNABORTED', 'ETIMEDOUT'].includes(error?.code)
           ? 'The server took too long to respond. Try again.'
           : !error?.response || devProxyUnavailable
             ? 'Cannot connect to the RetinaCare server. Check that FastAPI is running and VITE_API_BASE_URL is correct.'

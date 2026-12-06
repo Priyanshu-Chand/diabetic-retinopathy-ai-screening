@@ -1,48 +1,54 @@
 # FastAPI integration map
 
-Real patient workflows use the centralized Axios adapter. A separate, explicitly labeled frontend demo mode uses synthetic sample records and disables upload/inference. Paths below were verified in `backend/app/main.py`, route handlers and Pydantic schemas.
+The frontend uses one authenticated Axios client configured by `VITE_API_BASE_URL`. All user and clinical records shown in private workspaces come from FastAPI. No demo identity, fabricated patient record, prediction, report, or notification is used.
 
-## Confirmed endpoints
+## Connected endpoints
 
-| Frontend operation | Method and path | Payload / response and ownership |
+| Operation | Method and path | Authorization and behavior |
 | --- | --- | --- |
-| Patient registration | `POST /auth/register` | JSON `{ full_name, email, password }`; returns `UserResponse` (`id`, `email`, `full_name`, `role`, `is_active`, `created_at`). Backend assigns the `PATIENT` role and creates the patient profile. |
-| Login | `POST /auth/login` | JSON `{ email, password }`; returns `TokenResponse` with `access_token`, `token_type` (`bearer`) and `expires_in`. |
-| Restore session / identity | `GET /auth/me` | Bearer token required; returns the authenticated `UserResponse`. |
-| Read profile | `GET /patients/me` | Bearer token required; returns the profile for the current user only. |
-| Update profile | `PATCH /patients/me` | JSON supports only `date_of_birth` and `gender`; the backend validates past dates and the gender enum. |
-| Upload retinal image | `POST /images/upload` | Multipart `file` and `eye_side` (`LEFT`, `RIGHT`, `UNKNOWN`); authenticated. Backend validates JPEG/PNG content and a 10 MB maximum, stores it, and associates the returned image ID with the current patient. |
-| List patient images | `GET /images/my-images?skip=0&limit=100` | Authenticated; response includes `total` and `images`. Backend selects by current user’s patient ID. |
-| Retrieve original image | `GET /images/{image_id}/file` | Authenticated; backend checks patient ownership and storage path before returning the file. |
-| Request prediction | `POST /predictions/{image_id}` | No body; authenticated and ownership checked. Runs the inference service and returns `PredictionResponse`. This is requested only after upload succeeds. |
-| List predictions | `GET /predictions/my-predictions?skip=0&limit=100` | Authenticated; response includes `total`, `skip`, `limit`, and `predictions`. Joined to images by `retinal_image_id`. |
-| Get prediction | `GET /predictions/{prediction_id}` | Authenticated; backend verifies that prediction belongs to the current patient. |
-| Generate Grad-CAM | `POST /predictions/{prediction_id}/gradcam` | No body; authenticated and ownership checked. Returns a `gradcam_url` when generation succeeds. |
-| Retrieve Grad-CAM | `GET /predictions/{prediction_id}/gradcam` | Authenticated; backend checks prediction ownership and file path before returning PNG. |
+| Register patient | `POST /auth/register` | Public; sends `full_name`, `email`, `password`; server creates PATIENT. |
+| Login | `POST /auth/login` | Public; gets Bearer access token. |
+| Restore/current user | `GET /auth/me` | Bearer token; backend returns current user and role. |
+| Patient profile | `GET /patients/me`, `PATCH /patients/me` | Patient bearer; update supports date of birth and gender. |
+| Upload image | `POST /images/upload` | Patient bearer; multipart file and eye side. Backend validates JPEG/PNG and 10 MB limit. |
+| List images | `GET /images/my-images?skip&limit` | Patient bearer; scoped to current patient. |
+| Original image | `GET /images/{image_id}/file` | Patient bearer; backend checks ownership. |
+| Create prediction | `POST /predictions/{image_id}` | Patient bearer and image ownership; runs backend model inference. |
+| Prediction history/detail | `GET /predictions/my-predictions?skip&limit`, `GET /predictions/{prediction_id}` | Patient bearer; backend scopes access to owner. |
+| Generate/retrieve Grad-CAM | `POST /predictions/{prediction_id}/gradcam`, `GET /predictions/{prediction_id}/gradcam` | Patient bearer; backend checks ownership and serves actual generated PNG. |
+| Generate patient report | `POST /reports/generate/{prediction_id}` | Patient bearer; backend creates report using stored prediction and Phase 3 service. |
+| Report history/detail | `GET /reports/my-reports?offset&limit`, `GET /reports/{report_id}` | Patient bearer; backend scopes reports to current patient. |
+| Download report PDF | `GET /reports/{report_id}/pdf` | Patient bearer; returns generated PDF blob. |
+| Doctor review queue/detail | `GET /doctor/reviews`, `GET /doctor/reviews/{prediction_id}` | DOCTOR bearer plus an active admin-managed doctor/patient access grant. Supports review status, grade, priority, date and pagination filters. |
+| Doctor image/Grad-CAM | `GET /doctor/reviews/{prediction_id}/image`, `GET /doctor/reviews/{prediction_id}/gradcam` | DOCTOR bearer plus current grant; server checks ownership/grant and storage path for each file request. |
+| Submit doctor review | `POST /doctor/reviews/{prediction_id}/reviews` | DOCTOR bearer plus active grant; appends review event with separate assessed grade, private notes and optional patient-visible summary. |
+| Doctor-approved care plan | `POST /doctor/reviews/{prediction_id}/care-plans` | DOCTOR bearer plus active grant; appends an approved non-prescription plan. |
+| Patient-visible review summaries/care plans | `GET /patients/me/reviews`, `GET /patients/me/care-plans` | PATIENT bearer; scoped to the current patient profile. Private doctor notes are excluded. |
+| Admin doctor/patient access | `GET /clinical-access/options`, `GET /clinical-access/grants`, `POST /clinical-access/grants`, `DELETE /clinical-access/grants/{grant_id}` | ADMIN bearer; grant/revoke operations keep an audit trail. |
+| Service/database health | `GET /health` | Public health check; only reports API and database status. |
+| List knowledge documents | `GET /knowledge?offset&limit` | ADMIN bearer only. |
+| Upload/process knowledge document | `POST /knowledge/upload` | ADMIN bearer only; multipart PDF/DOCX/TXT with source metadata. |
+| Approve/reprocess/archive knowledge | `POST /knowledge/{id}/approve`, `POST /knowledge/{id}/reprocess`, `DELETE /knowledge/{id}` | ADMIN bearer only; backend validates processing/approval state. |
 
-The protected **Ask about my records** page reads the authenticated patient screening list above and answers a small set of record-fact questions in the browser. It does not call an LLM or other AI Q&A endpoint, does not use external knowledge, and does not answer medical advice questions. A future LLM integration would need a new patient-scoped backend endpoint with ownership checks and strict answer grounding.
+The upload flow waits for upload confirmation before requesting prediction, and requests Grad-CAM only after a prediction response. If prediction fails after upload, the actual uploaded image remains in history as pending and the UI reports that inference failed. Prediction scores are displayed as model scores, not clinically validated confidence.
 
-The route modules and schemas are the source of truth. The UI sends the bearer JWT in an Authorization header and does not associate records by email or display name.
+## Backend capabilities still unavailable
 
-## Unavailable backend capabilities
-
-These are not connected because no corresponding route exists in the current FastAPI application. Their frontend pages show unavailable states without fabricated content.
-
-| Capability needed | Current UI state |
+| Feature | Why unavailable |
 | --- | --- |
-| Password recovery/change | Contact administrator; requires reset/change endpoints and a secure reset workflow. |
-| Doctor patient directory and patient-wide access | Unavailable; requires role-restricted routes and explicit access policy/ownership checks. |
-| Doctor review queue and saved assessments | Unavailable; requires review list/create/update endpoints with doctor authorization and audit fields. |
-| Treatment plans and prescriptions | Unavailable; requires doctor-authorized create/read APIs, patient association, approval/audit state, and prescription handling. AI-generated guidance must never issue prescriptions. |
-| Recommendations / RAG sources | Unavailable; requires patient-scoped recommendation endpoints and citation/source responses. |
-| Generated report history/files | Unavailable; requires authenticated report list and file/download endpoints. |
-| Notifications | Unavailable; requires a patient-scoped notification feed and read-state endpoint. |
-| Admin user management, audit and metrics | Unavailable; requires admin-only routes with appropriate privacy controls. |
+| Standalone doctor patient directory | No directory endpoint exists. Doctors see assigned patients through their screening review queue only. |
+| Admin user management, activity/audit feed, and model metrics | No corresponding admin endpoints exist. The system overview uses `/health` only. |
+| Notifications and mark-read | No notification endpoints exist. |
+| Patient recommendation/education endpoint | Reports can include backend-generated education; there is no standalone recommendation endpoint. |
+| Electronic prescriptions/medication orders | No prescription or medication-order infrastructure exists. Care plans are doctor-authored follow-up documentation only; AI cannot issue prescriptions. |
+| Password recovery/change | No reset or change-password endpoints exist. |
+| Browser-side AI record Q&A | Current record Q&A only answers limited facts from the authenticated patient’s screening data. There is no patient-scoped Gemini Q&A endpoint. |
 
-## Error and transport behavior
+Unavailable pages explain the missing server capability and do not substitute local data. Admin knowledge operations are protected again by backend ADMIN checks; frontend role guards are only a navigation convenience.
 
-- FastAPI `detail` strings and Pydantic validation details are normalized for display.
-- A 401 clears the session token and dispatches the session-expired event.
-- Network and timeout errors show a clear server-connection message; no local fallback data is substituted.
-- Development requests use a Vite proxy to `http://localhost:8000` when `VITE_API_BASE_URL` is blank. A cross-origin production API must permit the frontend origin through backend CORS configuration; no backend CORS changes were made in this phase.
-- The backend exposes OpenAPI at `/openapi.json` and `/docs` when running. A live OpenAPI document could not be fetched in this workspace.
+## Session, errors, and deployment
+
+- Tokens are stored in `sessionStorage` and sent with `Authorization: Bearer ...`. No password is stored. The backend has no logout route; sign out clears the client token.
+- A 401 clears the token and current query data. 403 and validation errors are shown as request errors. Timeouts/network errors do not trigger demo fallback.
+- Development uses Vite proxy routes. A separate deployment origin needs backend CORS configuration; no API routes or CORS behavior were changed for this frontend integration.
+- Gemini credentials remain backend-only and must never be exposed through Vite environment variables.

@@ -1,0 +1,6 @@
+# Supplemental dependencies for Backend Phase 2; install alongside the backend's
+# existing FastAPI/SQLAlchemy/pgvector dependencies.
+google-genai>=2.0,<3.0
+pypdf>=5.0,<7.0
+python-docx>=1.1,<2.0
+python-multipart>=0.0.9,<1.0

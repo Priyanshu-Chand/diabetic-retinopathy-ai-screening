@@ -2,7 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useQueryClient } from '@tanstack/react-query'
 import { STORAGE_KEYS } from '@/config/app'
 import { service } from '@/services'
-import { DEMO_USER } from '@/services/demo/service'
 
 const AuthContext = createContext(null)
 
@@ -13,11 +12,6 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let active = true
-    if (sessionStorage.getItem(STORAGE_KEYS.demoSession) === 'true') {
-      setUser(DEMO_USER)
-      setLoading(false)
-      return undefined
-    }
     if (!sessionStorage.getItem(STORAGE_KEYS.apiToken)) {
       setLoading(false)
       return undefined
@@ -44,12 +38,6 @@ export function AuthProvider({ children }) {
   }, [queryClient])
 
   const startSession = useCallback(async (result) => {
-    if (result.isDemo) {
-      sessionStorage.setItem(STORAGE_KEYS.demoSession, 'true')
-      sessionStorage.removeItem(STORAGE_KEYS.apiToken)
-    } else {
-      sessionStorage.removeItem(STORAGE_KEYS.demoSession)
-    }
     setUser(result.user)
     return result.user
   }, [])
@@ -59,7 +47,6 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     setUser(null)
     sessionStorage.removeItem(STORAGE_KEYS.apiToken)
-    sessionStorage.removeItem(STORAGE_KEYS.demoSession)
     queryClient.clear()
   }, [queryClient])
 

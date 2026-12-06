@@ -78,6 +78,8 @@ export const router = createBrowserRouter([{
         element: <AdminPortalLayout />,
         children: [
           { path: 'portal/admin', lazy: lazyPage(() => import('@/pages/RoleDashboardPages'), 'AdminDashboardPage') },
+          { path: 'portal/admin/knowledge', lazy: lazyPage(() => import('@/pages/RoleDashboardPages'), 'AdminKnowledgePage') },
+          { path: 'portal/admin/clinical-access', lazy: lazyPage(() => import('@/pages/RoleDashboardPages'), 'AdminClinicalAccessPage') },
           { path: 'portal/admin/users', lazy: lazyPage(() => import('@/pages/RoleDashboardPages'), 'AdminUsersPage') },
           { path: 'portal/admin/activity', lazy: async () => { const module = await import('@/pages/RoleDashboardPages'); return { Component: () => <module.AdminInfoPage title="System activity" /> } } },
           { path: 'portal/admin/model', lazy: async () => { const module = await import('@/pages/RoleDashboardPages'); return { Component: () => <module.AdminInfoPage title="Model information" /> } } },

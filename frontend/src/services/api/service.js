@@ -40,8 +40,8 @@ const normalizePrediction = (prediction, image) => ({
   originalImageUrl: image?.id ? getFileUrl(`/images/${image.id}/file`) : null,
   gradcamUrl: prediction.gradcam_path ? getFileUrl(`/predictions/${prediction.id}/gradcam`) : null,
   reviewedGrade: prediction.reviewed_grade,
-  reviewNotes: prediction.review_notes,
   reviewedAt: prediction.reviewed_at,
+  interpretation: prediction.interpretation || null,
 })
 
 const normalizeImage = (image) => ({
@@ -136,8 +136,11 @@ export const apiService = {
     return {
       role: 'PATIENT',
       patient,
+      // Every stored retinal image represents a screening record, even if the
+      // prediction request could not complete (for example, missing weights).
       totalScreenings: screeningResult.imageTotal,
       lastScreening: screeningResult.records[0] || null,
+      latestPrediction: predictions[0] || null,
       recentScreenings: screeningResult.records.slice(0, 5),
       gradeHistory: predictions.slice().reverse(),
     }
@@ -217,7 +220,7 @@ export const apiService = {
       })
       values.onPhase?.('gradcam')
       try {
-        const { data } = await apiClient.post(`/predictions/${prediction.id}/gradcam`, null, { signal: values.signal })
+      const { data } = await apiClient.post(`/predictions/${prediction.id}/gradcam`, null, { signal: values.signal })
         return { ...prediction, gradcamUrl: getFileUrl(data.gradcam_url), gradcamStatus: 'AVAILABLE' }
       } catch (gradcamError) {
         return { ...prediction, gradcamStatus: 'NOT_AVAILABLE', gradcamError: gradcamError.message }
@@ -227,16 +230,114 @@ export const apiService = {
     }
   },
 
+  async getReports(user, signal) {
+    if (user.role !== 'PATIENT') return unavailable('Patient report history')
+    const limit = 100
+    const reports = []
+    let offset = 0
+    while (true) {
+      const { data } = await apiClient.get('/reports/my-reports', { params: { offset, limit }, signal })
+      reports.push(...data)
+      if (data.length < limit) return reports
+      offset += limit
+    }
+  },
+  async getReport(user, reportId, signal) {
+    if (user.role !== 'PATIENT') return unavailable('Patient report details')
+    const { data } = await apiClient.get(`/reports/${reportId}`, { signal })
+    return data
+  },
+  async generateReport(user, predictionId, signal) {
+    if (user.role !== 'PATIENT') return unavailable('Patient report generation')
+    const { data } = await apiClient.post(`/reports/generate/${predictionId}`, null, { signal, timeout: 120_000 })
+    return data
+  },
+  async downloadReport(user, reportId, signal) {
+    if (user.role !== 'PATIENT') return unavailable('Patient report download')
+    return (await apiClient.get(`/reports/${reportId}/pdf`, { responseType: 'blob', signal })).data
+  },
   async getRecommendations() { return unavailable('Education recommendations') },
   async createRecommendation() { return unavailable('Education recommendations') },
-  async getReviews() { return unavailable('Doctor review queue') },
-  async saveReview() { return unavailable('Doctor review workflow') },
-  async getTreatmentPlans() { return unavailable('Treatment plans and prescriptions') },
-  async issueTreatmentPlan() { return unavailable('Treatment plans and prescriptions') },
+  async getReviews(user, filters = {}, signal) {
+    if (user.role !== 'DOCTOR') return unavailable('Doctor review queue')
+    const { data } = await apiClient.get('/doctor/reviews', { params: filters, signal })
+    return data
+  },
+  async getDoctorReviewDetail(user, predictionId, signal) {
+    if (user.role !== 'DOCTOR') return unavailable('Doctor screening review')
+    return (await apiClient.get(`/doctor/reviews/${predictionId}`, { signal })).data
+  },
+  async submitDoctorReview(user, predictionId, values) {
+    if (user.role !== 'DOCTOR') return unavailable('Doctor review submission')
+    return (await apiClient.post(`/doctor/reviews/${predictionId}/reviews`, values)).data
+  },
+  async createCarePlan(user, predictionId, values) {
+    if (user.role !== 'DOCTOR') return unavailable('Doctor-approved care plans')
+    return (await apiClient.post(`/doctor/reviews/${predictionId}/care-plans`, values)).data
+  },
+  async getPatientReviewSummaries(user, signal) {
+    if (user.role !== 'PATIENT') return unavailable('Patient review summaries')
+    return (await apiClient.get('/patients/me/reviews', { signal })).data
+  },
+  async getPatientCarePlans(user, signal) {
+    if (user.role !== 'PATIENT') return unavailable('Patient care plans')
+    return (await apiClient.get('/patients/me/care-plans', { signal })).data
+  },
+  async getClinicalAccessOptions(user, signal) {
+    if (user.role !== 'ADMIN') return unavailable('Clinical access administration')
+    return (await apiClient.get('/clinical-access/options', { signal })).data
+  },
+  async getClinicalAccessGrants(user, signal) {
+    if (user.role !== 'ADMIN') return unavailable('Clinical access administration')
+    return (await apiClient.get('/clinical-access/grants', { signal })).data
+  },
+  async createClinicalAccessGrant(user, values) {
+    if (user.role !== 'ADMIN') return unavailable('Clinical access administration')
+    return (await apiClient.post('/clinical-access/grants', values)).data
+  },
+  async revokeClinicalAccessGrant(user, grantId) {
+    if (user.role !== 'ADMIN') return unavailable('Clinical access administration')
+    return (await apiClient.delete(`/clinical-access/grants/${grantId}`)).data
+  },
   async getNotifications() { return unavailable('Notifications') },
   async markNotificationRead() { return unavailable('Notifications') },
-  async getReports() { return unavailable('Generated reports') },
-  async getAdminOverview() { return unavailable('Admin system overview') },
+  async getAdminOverview(_user, signal) {
+    const { data } = await apiClient.get('/health', { signal })
+    return data
+  },
+  async getKnowledgeDocuments(user, signal) {
+    if (user.role !== 'ADMIN') return unavailable('Admin knowledge document management')
+    const limit = 100
+    const documents = []
+    let offset = 0
+    while (true) {
+      const { data } = await apiClient.get('/knowledge', { params: { offset, limit }, signal })
+      documents.push(...data)
+      if (data.length < limit) return documents
+      offset += limit
+    }
+  },
+  async uploadKnowledgeDocument(user, values, signal) {
+    if (user.role !== 'ADMIN') return unavailable('Admin knowledge document management')
+    const form = new FormData()
+    Object.entries(values).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') form.append(key, value)
+    })
+    const { data } = await apiClient.post('/knowledge/upload', form, { signal, timeout: 120_000 })
+    return data
+  },
+  async approveKnowledgeDocument(user, documentId) {
+    if (user.role !== 'ADMIN') return unavailable('Admin knowledge document management')
+    return (await apiClient.post(`/knowledge/${documentId}/approve`)).data
+  },
+  async reprocessKnowledgeDocument(user, documentId) {
+    if (user.role !== 'ADMIN') return unavailable('Admin knowledge document management')
+    return (await apiClient.post(`/knowledge/${documentId}/reprocess`)).data
+  },
+  async archiveKnowledgeDocument(user, documentId) {
+    if (user.role !== 'ADMIN') return unavailable('Admin knowledge document management')
+    return (await apiClient.delete(`/knowledge/${documentId}`)).data
+  },
   async listPatients() { return unavailable('Doctor patient directory') },
   async getAdminUsers() { return unavailable('Admin user management') },
   async updateUserStatus() { return unavailable('Admin user management') },

@@ -17,20 +17,20 @@ const navItems = {
     { to: '/portal/patient/reports', label: 'Reports', icon: Files },
     { to: '/portal/patient/notifications', label: 'Notifications', icon: Bell },
     { to: '/portal/patient/profile', label: 'Profile & medical record', icon: Settings },
-    { to: '/portal/patient/treatment-plans', label: 'Doctor-issued plans', icon: ShieldCheck },
+    { to: '/portal/patient/treatment-plans', label: 'Doctor-approved care plans', icon: ShieldCheck },
     { to: '/help', label: 'Help & information', icon: CircleHelp },
   ],
   DOCTOR: [
     { to: '/portal/doctor', label: 'Overview', icon: LayoutDashboard, end: true },
     { to: '/portal/doctor/reviews', label: 'Review queue', icon: ClipboardCheck },
     { to: '/portal/doctor/patients', label: 'Patient directory', icon: Users },
-    { to: '/portal/doctor/compare', label: 'Compare records', icon: GitCompareArrows },
-    { to: '/portal/doctor/treatment', label: 'Treatment plans', icon: ShieldCheck },
-    { to: '/portal/doctor/reports', label: 'Report previews', icon: Files },
+    { to: '/portal/doctor/treatment', label: 'Prescription workflow', icon: ShieldCheck },
     { to: '/portal/doctor/notifications', label: 'Notifications', icon: Bell },
   ],
   ADMIN: [
     { to: '/portal/admin', label: 'Overview', icon: LayoutDashboard, end: true },
+    { to: '/portal/admin/knowledge', label: 'Knowledge documents', icon: Files },
+    { to: '/portal/admin/clinical-access', label: 'Doctor patient access', icon: Users },
     { to: '/portal/admin/users', label: 'User management', icon: Users },
     { to: '/portal/admin/activity', label: 'System activity', icon: FileClock },
     { to: '/portal/admin/model', label: 'Model information', icon: Gauge },
@@ -92,8 +92,8 @@ export function PortalLayout() {
           </div>
           <div className="flex gap-1 overflow-x-auto whitespace-nowrap px-page-x pb-1 lg:hidden">{navItems[user?.role]?.slice(0, 5).map(({ to, label, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `inline-flex px-3 py-2 text-xs font-semibold ${isActive ? 'border-b-2 border-teal text-teal' : 'text-slate-600'}`}>{label}</NavLink>)}</div>
         </header>
-        <main className="w-full flex-1">{user?.isDemo && <div role="status" className="mx-page-x mt-4 rounded-control border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950"><strong>DEMO MODE — SYNTHETIC DATA.</strong> This sample patient and all screening grades are fictional demonstrations, not real records or AI predictions. Uploads and inference are disabled.</div>}<Outlet /></main>
-        <footer className="border-t border-slate-200 bg-white px-page-x py-4 text-xs text-slate-500">{user?.isDemo ? 'Demo workspace with synthetic data only. No patient records or AI inference are connected.' : 'RetinaCare is a research prototype. Record data and model outputs come from the configured FastAPI service.'}</footer>
+        <main className="w-full flex-1"><Outlet /></main>
+        <footer className="border-t border-slate-200 bg-white px-page-x py-4 text-xs text-slate-500">RetinaCare is a research prototype. Record data and model outputs come from the configured FastAPI service.</footer>
       </div>
     </div>
     {mobileOpen && <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Workspace navigation"><button type="button" onClick={() => setMobileOpen(false)} className="absolute inset-0 bg-navy/50" aria-label="Close navigation overlay" /><aside className="absolute inset-y-0 left-0 w-[min(20rem,85vw)] overflow-y-auto bg-navy p-4 text-white"><div className="mb-8 flex items-center justify-between"><span className="flex items-center gap-2 font-bold"><Activity className="text-teal" /> RetinaCare</span><button onClick={() => setMobileOpen(false)} className="rounded p-2 hover:bg-white/10" aria-label="Close navigation"><X /></button></div>{nav}</aside></div>}

@@ -1,0 +1,31 @@
+# RetinaCare backend runtime and test dependencies for Python 3.11.
+# Keep the trained model architecture's CPU PyTorch pair in sync.
+fastapi==0.121.3
+uvicorn==0.38.0
+SQLAlchemy==2.0.58
+alembic==1.20.1
+psycopg[binary]==3.3.2
+pgvector==0.5.1
+pydantic==2.14.3
+pydantic-settings==2.12.0
+PyJWT==2.10.1
+python-multipart==0.0.20
+python-dotenv==1.2.1
+email-validator==2.3.0
+
+# RAG ingestion and report generation
+google-genai==2.32.0
+pypdf==6.4.0
+python-docx==1.2.0
+reportlab==4.4.4
+
+# AI inference, Grad-CAM and image processing
+torch==2.11.0
+torchvision==0.26.0
+numpy==2.2.6
+Pillow==12.0.0
+opencv-python-headless==4.12.0.88
+
+# API tests
+httpx==0.28.1
+pytest==8.4.2

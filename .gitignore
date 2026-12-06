@@ -38,3 +38,9 @@ storage/
 
 # Experiment outputs and generated results
 results/
+# Local demo credentials and private model files
+demo_data.txt
+*.ckpt
+*.h5
+*.keras
+*.safetensors

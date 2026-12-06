@@ -1,5 +1,6 @@
 
 from pathlib import Path
+import os
 
 import torch
 import torch.nn as nn
@@ -14,11 +15,17 @@ from ai_engine.preprocessing.fundus import preprocess_fundus_image
 # --------------------------------------------------
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
+DEFAULT_CHECKPOINT_PATH = PROJECT_ROOT / "checkpoints" / "efficientnet_b0_v2_best.pth"
+_configured_checkpoint = os.getenv("MODEL_CHECKPOINT_PATH", "").strip()
+_configured_checkpoint_path = (
+    Path(_configured_checkpoint).expanduser()
+    if _configured_checkpoint
+    else DEFAULT_CHECKPOINT_PATH
+)
 CHECKPOINT_PATH = (
-    PROJECT_ROOT
-    / "checkpoints"
-    / "efficientnet_b0_v2_best.pth"
+    _configured_checkpoint_path
+    if _configured_checkpoint_path.is_absolute()
+    else PROJECT_ROOT / _configured_checkpoint_path
 )
 
 IMAGE_SIZE = 224

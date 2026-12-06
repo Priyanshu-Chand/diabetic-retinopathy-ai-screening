@@ -24,6 +24,9 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     """Create document_embeddings table."""
 
+    # pgvector must exist before PostgreSQL parses VECTOR(dim=384).
+    op.execute("CREATE EXTENSION IF NOT EXISTS vector")
+
     op.create_table(
         "document_embeddings",
         sa.Column("id", sa.UUID(), nullable=False),

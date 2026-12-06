@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
-import { Activity, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Download, FileClock, GitCompareArrows, LoaderCircle, Plus, Printer, ShieldCheck, UploadCloud } from 'lucide-react'
+import { Activity, ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Download, FileClock, Files, GitCompareArrows, LoaderCircle, Plus, Printer, ShieldCheck, UploadCloud } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -67,9 +67,12 @@ export function ScreeningDetailPage() {
   const queryClient = useQueryClient()
   const location = useLocation()
   const query = useQuery({ queryKey: ['screening', user?.id, screeningId], queryFn: ({ signal }) => service.getScreening(user, screeningId, signal), enabled: Boolean(user && screeningId) })
+  const patientReviewQuery = useQuery({ queryKey: ['patient-review-summary', user?.id, screeningId], queryFn: ({ signal }) => service.getPatientReviewSummaries(user, signal), enabled: Boolean(user?.role === 'PATIENT' && screeningId) })
   const record = query.data
   const [predictionWorking, setPredictionWorking] = useState(false)
   const [predictionError, setPredictionError] = useState('')
+  const [reportWorking, setReportWorking] = useState(false)
+  const [reportError, setReportError] = useState('')
   const [expandedImage, setExpandedImage] = useState(null)
   const original = usePrivateImage(record?.originalImageUrl)
   const gradcam = usePrivateImage(record?.gradcamUrl)
@@ -82,6 +85,7 @@ export function ScreeningDetailPage() {
   if (query.isLoading) return <PageContainer><Loading label="Loading screening details" /></PageContainer>
   if (query.isError) return <PageContainer>{errorBlock(query.error, query.refetch)}</PageContainer>
   const grade = gradeFor(record.grade)
+  const patientReview = patientReviewQuery.data?.find((item) => item.prediction_id === record.id)
   const probabilities = probabilityEntries(record.probabilities)
   const runPrediction = async () => {
     setPredictionWorking(true)
@@ -97,6 +101,19 @@ export function ScreeningDetailPage() {
       setPredictionWorking(false)
     }
   }
+  const generateReport = async () => {
+    setReportWorking(true)
+    setReportError('')
+    try {
+      const report = await service.generateReport(user, record.id)
+      await queryClient.invalidateQueries({ queryKey: ['patient-reports', user.id] })
+      navigate(`/portal/patient/reports/${report.id}`)
+    } catch (requestError) {
+      setReportError(requestError.message)
+    } finally {
+      setReportWorking(false)
+    }
+  }
 
   return <PageContainer><Link to={user.role === 'DOCTOR' ? '/portal/doctor/reviews' : '/portal/patient/history'} className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-teal hover:underline"><ArrowLeft size={16} /> Back to history</Link>
     <PageHeading eyebrow="Screening record" title={record.id} description={`${prettyDate(record.date)} · ${record.eyeSide || 'Unknown'} eye`} action={<button type="button" onClick={() => window.print()} className="inline-flex h-10 items-center gap-2 rounded-control border border-slate-200 bg-white px-4 text-sm font-semibold text-navy hover:bg-slate-50"><Printer size={16} /> Print summary</button>} />
@@ -106,13 +123,15 @@ export function ScreeningDetailPage() {
       <Card className="border-slate-200 shadow-none"><CardHeader className="flex-row items-start justify-between"><div><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Model category</p><CardTitle className="mt-2 text-xl text-navy">{grade ? grade.name : 'Prediction not available'}</CardTitle><p className="mt-2 text-xs text-slate-600">{record.modelName || 'No model data'} {record.modelVersion ? `· ${record.modelVersion}` : ''}</p></div>{grade && <span className={`rounded-pill px-3 py-1.5 text-xs font-bold ${gradeBadgeClass(grade.grade)}`}>Grade {grade.grade}</span>}</CardHeader><CardContent>
         <div className="mb-4 rounded-control border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">{record.predictionPending ? 'This image has been uploaded. A prediction has not been created yet.' : 'Research output · model scores are not diagnostic confidence.'}</div>
         {record.predictionPending && <div className="mb-4"><Button disabled={predictionWorking} onClick={runPrediction}>{predictionWorking ? 'Requesting prediction…' : 'Request prediction'}</Button>{predictionError && <p role="alert" className="mt-2 text-sm text-rose-700">{predictionError}</p>}</div>}
+        {user.role === 'PATIENT' && !record.predictionPending && <div className="mb-4"><Button variant="outline" disabled={reportWorking || record.grade === null || record.grade === undefined} onClick={generateReport}><Files size={15} />{reportWorking ? 'Generating patient report…' : 'Generate report'}</Button>{reportError && <p role="alert" className="mt-2 text-sm text-rose-700">{reportError}</p>}</div>}
         {!probabilities.length && !record.predictionPending && <p className="rounded-control bg-slate-50 p-4 text-sm text-slate-600">The backend has not returned class probabilities for this record.</p>}
         {probabilities.length > 0 && <div className="h-64 w-full" aria-label="Class score chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={probabilities} layout="vertical" margin={{ top: 3, right: 16, bottom: 0, left: 12 }}><CartesianGrid strokeDasharray="3 3" horizontal={false} /><XAxis type="number" domain={[0, 1]} tickFormatter={(value) => `${Math.round(value * 100)}%`} tick={{ fontSize: 11 }} /><YAxis type="category" dataKey="label" width={110} tick={{ fontSize: 11 }} /><Tooltip formatter={(value) => [`${(Number(value) * 100).toFixed(1)}%`, 'Model score']} /><Bar dataKey="score" fill="#0D9488" radius={[0, 5, 5, 0]} /></BarChart></ResponsiveContainer></div>}
         <p className="mt-2 text-[11px] text-slate-500">The model outputs category scores. They are not validated confidence estimates.</p>
+        {record.interpretation && <div className="mt-4 space-y-2 rounded-control bg-clinic p-4 text-sm leading-6 text-slate-700"><p className="font-semibold text-navy">{record.interpretation.severity_label}</p><p>{record.interpretation.patient_friendly_explanation}</p><p>{record.interpretation.clinical_summary}</p><p><strong>Suggested next step:</strong> {record.interpretation.recommended_next_step}</p><p><strong>Human review:</strong> {record.interpretation.human_review_required ? 'Required' : 'Not flagged by the backend'}</p></div>}
       </CardContent></Card>
       <div className="space-y-5">
         <Card className="border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Image & explainability</CardTitle><p className="text-xs leading-5 text-slate-600">Grad-CAM highlights model attention patterns only and does not establish disease.</p></CardHeader><CardContent className="grid gap-3 sm:grid-cols-2"><div><ImagePreview src={original} label={original ? 'Uploaded retinal image' : 'Image unavailable'} alt={record.imageName} onExpand={original ? () => setExpandedImage('original') : undefined} />{original && <a href={original} download={`${record.imageId}-original`} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-teal hover:underline"><Download size={13} /> Download image</a>}</div><div><ImagePreview src={gradcam} label={gradcam ? 'Grad-CAM · research visualization' : 'Grad-CAM unavailable'} onExpand={gradcam ? () => setExpandedImage('gradcam') : undefined} />{gradcam && <a href={gradcam} download={`${record.id}-gradcam.png`} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-teal hover:underline"><Download size={13} /> Download visualization</a>}</div></CardContent></Card>
-        <Card className="border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Human review</CardTitle></CardHeader><CardContent>{record.reviewedAt ? <div className="space-y-2 text-sm"><StatusBadge tone="teal">{record.reviewStatus || 'Review recorded'}</StatusBadge><p className="font-semibold text-navy">{record.reviewedGrade === null || record.reviewedGrade === undefined ? 'No reviewed grade returned' : `Reviewed grade ${record.reviewedGrade}`}</p>{record.reviewNotes && <p className="leading-6 text-slate-600">{record.reviewNotes}</p>}<p className="text-xs text-slate-500">{prettyDate(record.reviewedAt)}</p></div> : <div className="text-sm text-slate-600"><StatusBadge tone="amber">{record.reviewStatus || 'Unavailable'}</StatusBadge><p className="mt-2">No review details were returned for this prediction.</p></div>}</CardContent></Card>
+        <Card className="border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Human review</CardTitle></CardHeader><CardContent>{record.reviewedAt ? <div className="space-y-2 text-sm"><StatusBadge tone="teal">{record.reviewStatus || 'Review recorded'}</StatusBadge><p className="font-semibold text-navy">{record.reviewedGrade === null || record.reviewedGrade === undefined ? 'No doctor-assessed grade returned' : `Doctor-assessed grade ${record.reviewedGrade}`}</p>{patientReview?.patient_visible_summary && <p className="rounded-control bg-clinic p-3 leading-6 text-slate-700"><strong>Doctor-visible summary:</strong> {patientReview.patient_visible_summary}</p>}{patientReview?.doctor_name && <p className="text-xs text-slate-500">Reviewed by {patientReview.doctor_name}</p>}<p className="text-xs text-slate-500">{prettyDate(record.reviewedAt)}</p><p className="text-xs text-slate-500">Private clinical review notes are available to authorized doctors only.</p></div> : <div className="text-sm text-slate-600"><StatusBadge tone="amber">{record.reviewStatus || 'Not reviewed'}</StatusBadge><p className="mt-2">No completed doctor review is recorded for this prediction.</p></div>}</CardContent></Card>
         {user.role === 'PATIENT' && <Link to="/portal/patient/recommendations" state={{ screeningId: record.id }} className="flex h-11 items-center justify-center gap-2 rounded-control bg-teal px-4 text-sm font-semibold text-white hover:bg-teal/90"><Activity size={16} /> Explore educational guidance</Link>}
         {user.role === 'DOCTOR' && <Link to={`/portal/doctor/reviews/${record.id}`} className="flex h-11 items-center justify-center gap-2 rounded-control bg-teal px-4 text-sm font-semibold text-white">Open doctor review</Link>}
       </div>
@@ -175,8 +194,6 @@ export function ScreeningUploadPage() {
       setWorking(false)
     }
   }
-
-  if (user.isDemo) return <PageContainer><PageHeading eyebrow="Demo workspace" title="Image upload is disabled" description="The demo workspace is for exploring screens and filters with synthetic records." /><StateView title="Connect FastAPI to run a real screening" message="Image upload, model inference and Grad-CAM require the connected backend and database. Demo mode does not accept images or generate simulated medical results." /><Link to="/portal/patient" className="mt-4 inline-flex h-10 items-center rounded-control bg-teal px-4 text-sm font-semibold text-white">Return to overview</Link></PageContainer>
 
   return (
     <PageContainer>
@@ -279,10 +296,142 @@ function FeatureUnavailable({ title, capability }) {
 
 export function RecommendationsPage() { return <FeatureUnavailable title="Care education" capability="recommendation content and source retrieval" /> }
 export function NotificationsPage() { return <FeatureUnavailable title="Notifications" capability="a patient-specific notification feed" /> }
-export function ReportsPage() { return <FeatureUnavailable title="Reports" capability="report history and generated report files" /> }
-export function ReportPreviewPage() { return <FeatureUnavailable title="Report preview" capability="a report generation and retrieval API" /> }
-export function PatientTreatmentPlansPage() { return <FeatureUnavailable title="Doctor-issued plans" capability="doctor-reviewed treatment plan and prescription APIs" /> }
+export function ReportsPage() {
+  const { user } = useAuth()
+  const query = usePortalQuery('patient-reports', (account, signal) => service.getReports(account, signal), { enabled: user?.role === 'PATIENT' })
+  if (user?.role !== 'PATIENT') return <FeatureUnavailable title="Reports" capability="a doctor-authorized report access policy" />
+  if (query.isLoading) return <PageContainer><Loading label="Loading reports" /></PageContainer>
+  if (query.isError) return <PageContainer>{errorBlock(query.error, query.refetch)}</PageContainer>
+  return <PageContainer><PageHeading eyebrow="Patient workspace" title="Reports" description="Reports generated from saved screening predictions in your account." />
+    {query.data.length === 0 ? <StateView title="No reports yet" message="Generate a report from a completed screening record. Reports will appear here after the backend confirms generation." /> : <div className="space-y-3">{query.data.map((report) => {
+      const version = report.versions?.slice().sort((a, b) => b.version_number - a.version_number)[0]
+      const result = version?.structured_findings?.ai_screening_result
+      const grade = gradeFor(result?.predicted_grade)
+      return <Card key={report.id} className="border-slate-200 shadow-none"><CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-semibold text-navy">{report.title}</h2><p className="mt-1 text-xs text-slate-600">Generated {prettyDate(report.created_at)}{grade ? ` · Grade ${grade.grade} · ${grade.short}` : ''} · {report.status}</p></div><Link className="inline-flex h-9 items-center justify-center rounded-control bg-teal px-3 text-xs font-semibold text-white" to={`/portal/patient/reports/${report.id}`}>Open report <ArrowRight size={14} /></Link></CardContent></Card>
+    })}</div>}
+  </PageContainer>
+}
+
+export function ReportPreviewPage() {
+  const { screeningId: reportId } = useParams()
+  const { user } = useAuth()
+  const query = useQuery({ queryKey: ['patient-report', user?.id, reportId], queryFn: ({ signal }) => service.getReport(user, reportId, signal), enabled: Boolean(user && reportId && user.role === 'PATIENT') })
+  const [downloadError, setDownloadError] = useState('')
+  const [downloading, setDownloading] = useState(false)
+  if (user?.role !== 'PATIENT') return <FeatureUnavailable title="Report preview" capability="a doctor-authorized report access policy" />
+  if (query.isLoading) return <PageContainer><Loading label="Loading report" /></PageContainer>
+  if (query.isError) return <PageContainer>{errorBlock(query.error, query.refetch)}</PageContainer>
+  const report = query.data
+  const version = report.versions?.slice().sort((a, b) => b.version_number - a.version_number)[0]
+  const findings = version?.structured_findings || {}
+  const screening = findings.ai_screening_result || {}
+  const patientView = findings.patient_friendly_interpretation || {}
+  const grade = gradeFor(screening.predicted_grade)
+  const reportScores = probabilityEntries(screening.class_scores)
+  const download = async () => {
+    setDownloading(true); setDownloadError('')
+    try {
+      const blob = await service.downloadReport(user, report.id)
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = `retinacare-report-${report.id}.pdf`; document.body.appendChild(anchor); anchor.click(); anchor.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) { setDownloadError(error.message) } finally { setDownloading(false) }
+  }
+  const sources = version?.cited_sources || []
+  return <PageContainer><PageHeading eyebrow="Patient report" title={report.title} description={`Generated ${prettyDate(report.created_at)} · ${report.status}`} action={<Button variant="outline" disabled={downloading || !version?.pdf_available} onClick={download}><Download size={15} />{downloading ? 'Preparing PDF…' : 'Download PDF'}</Button>} />
+    {downloadError && <p role="alert" className="mb-4 text-sm text-rose-700">{downloadError}</p>}
+    <div className="mb-5 rounded-control border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">Research-only screening information. This report is not a diagnosis or prescription. Discuss results with a qualified eye-care professional.</div>
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Card className="border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Screening result</CardTitle></CardHeader><CardContent className="space-y-3 text-sm text-slate-700"><p><strong>Category:</strong> {grade ? `Grade ${grade.grade} · ${grade.name}` : 'Not returned'}</p><p><strong>Eye:</strong> {findings.eye_side || 'Unknown'}</p><p><strong>Prediction ID:</strong> <span className="break-all">{findings.prediction_id || report.prediction_id}</span></p><p><strong>Model:</strong> {findings.model_name || 'Not returned'} {findings.model_version || ''}</p><p><strong>Doctor review:</strong> {patientView.doctor_review_status || 'Status unavailable'}{patientView.doctor_review_required ? ' · required' : ''}</p><p><strong>Summary:</strong> {patientView.screening_summary || 'Not included in this report version.'}</p>{reportScores.length > 0 && <div className="border-t border-slate-100 pt-3"><p className="mb-2 font-semibold text-navy">Original model scores · not clinical confidence</p><ul className="space-y-1">{reportScores.map((item) => <li key={item.grade} className="flex justify-between gap-3"><span>Grade {item.grade} · {item.label}</span><span>{(item.score * 100).toFixed(1)}%</span></li>)}</ul></div>}</CardContent></Card>
+      <Card className="border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Patient-friendly explanation</CardTitle></CardHeader><CardContent className="space-y-3 text-sm leading-6 text-slate-700"><p>{patientView.explanation || patientView.what_result_may_mean || 'No explanation was returned in this report version.'}</p><div className="rounded-control bg-clinic p-3"><strong>Next step:</strong> {patientView.recommended_next_step || 'Consult a qualified eye-care professional.'}</div></CardContent></Card>
+      <Card className="border-slate-200 shadow-none lg:col-span-2"><CardHeader><CardTitle className="text-base text-navy">Educational information and references</CardTitle></CardHeader><CardContent className="space-y-4">{findings.educational_information?.length ? findings.educational_information.map((item, index) => <p key={`${index}-${item.text}`} className="text-sm leading-6 text-slate-700">{item.text}</p>) : <p className="text-sm text-slate-600">No educational content was returned for this report. No content was added by the frontend.</p>}{sources.length > 0 && <div><h3 className="mb-2 text-sm font-semibold text-navy">Retrieved references</h3><ul className="list-inside list-disc space-y-2 text-sm text-slate-700">{sources.map((source, index) => <li key={source.chunk_id || index}>{source.document_title || 'Reference'}{source.publisher ? ` · ${source.publisher}` : ''}{source.publication_date ? ` · ${source.publication_date}` : ''}{source.source_url && <> · <a className="text-teal underline" href={source.source_url} target="_blank" rel="noreferrer">Source</a></>}</li>)}</ul></div>}</CardContent></Card>
+    </div>
+    <Link to="/portal/patient/reports" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-teal"><ArrowLeft size={15} /> Back to reports</Link>
+  </PageContainer>
+}
 export function PatientSettingsPage() { return <FeatureUnavailable title="Account settings" capability="password change and account preference APIs" /> }
-export function DoctorReviewQueuePage() { return <FeatureUnavailable title="Doctor review queue" capability="role-restricted review queue and patient access APIs" /> }
-export function DoctorReviewPage() { return <FeatureUnavailable title="Doctor review" capability="doctor assessment and review persistence APIs" /> }
-export function DoctorTreatmentPage() { return <FeatureUnavailable title="Treatment plans" capability="doctor-authorized treatment plan and prescription APIs" /> }
+export function DoctorReviewQueuePage() {
+  const { user } = useAuth()
+  const [filters, setFilters] = useState({ review_status: 'UNREVIEWED', grade: '', priority: '', date_from: '', date_to: '', skip: 0, limit: 25 })
+  const query = useQuery({ queryKey: ['doctor-review-queue', user?.id, filters], queryFn: ({ signal }) => service.getReviews(user, Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== '')), signal), enabled: user?.role === 'DOCTOR' })
+  const setFilter = (key, value) => setFilters((current) => ({ ...current, [key]: value, skip: 0 }))
+  if (query.isLoading) return <PageContainer><Loading label="Loading assigned screening reviews" /></PageContainer>
+  if (query.isError) return <PageContainer>{errorBlock(query.error, query.refetch)}</PageContainer>
+  const records = query.data.records || []
+  const input = 'mt-1 h-10 w-full rounded-control border border-input bg-white px-3 text-sm'
+  return <PageContainer><PageHeading eyebrow="Doctor workspace" title="Review queue" description="Only patient records explicitly assigned to your doctor account are listed. Review priority is a workflow label derived from the model grade, not a clinical urgency estimate." />
+    <Card className="mb-5 border-slate-200 shadow-none"><CardContent className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+      <label className="text-xs font-semibold text-slate-600">Review status<select className={input} value={filters.review_status} onChange={(event) => setFilter('review_status', event.target.value)}><option value="">All statuses</option><option value="UNREVIEWED">Pending review</option><option value="IN_REVIEW">In review</option><option value="REVIEWED">Reviewed</option></select></label>
+      <label className="text-xs font-semibold text-slate-600">DR grade<select className={input} value={filters.grade} onChange={(event) => setFilter('grade', event.target.value)}><option value="">All grades</option>{DR_GRADES.map(({ grade, short }) => <option key={grade} value={grade}>Grade {grade} · {short}</option>)}</select></label>
+      <label className="text-xs font-semibold text-slate-600">Review priority<select className={input} value={filters.priority} onChange={(event) => setFilter('priority', event.target.value)}><option value="">All priorities</option>{['ROUTINE', 'LOW', 'MODERATE', 'HIGH', 'URGENT'].map((item) => <option key={item}>{item}</option>)}</select></label>
+      <label className="text-xs font-semibold text-slate-600">From date<input type="date" className={input} value={filters.date_from} onChange={(event) => setFilter('date_from', event.target.value)} /></label>
+      <label className="text-xs font-semibold text-slate-600">To date<input type="date" className={input} value={filters.date_to} onChange={(event) => setFilter('date_to', event.target.value)} /></label>
+    </CardContent></Card>
+    {records.length === 0 ? <StateView title="No assigned screenings match these filters" message="The queue uses real completed or failed prediction records for patients assigned to your account. An administrator manages doctor access grants." /> : <Card className="border-slate-200 shadow-none"><CardContent className="overflow-x-auto p-0"><table className="w-full min-w-[900px] text-left text-sm"><thead className="border-b border-slate-200 text-xs text-slate-500"><tr>{['Patient reference', 'Screening ID', 'Date', 'Eye', 'AI grade', 'Severity', 'Priority', 'Review', 'Report'].map((item) => <th key={item} className="px-4 py-3">{item}</th>)}<th className="px-4 py-3">Open</th></tr></thead><tbody className="divide-y divide-slate-100">{records.map((record) => { const grade = gradeFor(record.ai_predicted_grade); return <tr key={record.prediction_id}><td className="px-4 py-3 font-semibold text-navy">{record.patient_reference}</td><td className="px-4 py-3 font-mono text-xs">{record.prediction_id.slice(-12)}</td><td className="px-4 py-3">{new Date(record.screening_date).toLocaleDateString()}</td><td className="px-4 py-3">{record.eye_side}</td><td className="px-4 py-3">{grade ? `Grade ${grade.grade} · ${grade.short}` : 'Unclassified'}</td><td className="px-4 py-3">{record.severity_label}</td><td className="px-4 py-3">{record.review_priority}</td><td className="px-4 py-3"><StatusBadge tone={record.review_status === 'REVIEWED' ? 'green' : 'amber'}>{record.review_status}</StatusBadge></td><td className="px-4 py-3">{record.report_status || 'No report'}</td><td className="px-4 py-3"><Link className="font-semibold text-teal hover:underline" to={`/portal/doctor/reviews/${record.prediction_id}`}>Review</Link></td></tr> })}</tbody></table></CardContent><div className="flex items-center justify-between border-t border-slate-100 p-4 text-xs text-slate-500"><span>{query.data.total} assigned record{query.data.total === 1 ? '' : 's'}</span><div className="flex gap-2"><Button size="sm" variant="outline" disabled={filters.skip === 0} onClick={() => setFilters((value) => ({ ...value, skip: Math.max(0, value.skip - value.limit) }))}>Previous</Button><Button size="sm" variant="outline" disabled={filters.skip + records.length >= query.data.total} onClick={() => setFilters((value) => ({ ...value, skip: value.skip + value.limit }))}>Next</Button></div></div></Card>}
+  </PageContainer>
+}
+
+export function DoctorReviewPage() {
+  const { screeningId } = useParams()
+  const { user } = useAuth()
+  const client = useQueryClient()
+  const query = useQuery({ queryKey: ['doctor-screening', user?.id, screeningId], queryFn: ({ signal }) => service.getDoctorReviewDetail(user, screeningId, signal), enabled: Boolean(user && screeningId && user.role === 'DOCTOR') })
+  const [status, setStatus] = useState('REVIEWED')
+  const [grade, setGrade] = useState('')
+  const [notes, setNotes] = useState('')
+  const [visibleSummary, setVisibleSummary] = useState('')
+  const [plan, setPlan] = useState({ assessment_summary: '', follow_up_recommendation: '', general_care_instructions: '', follow_up_date: '' })
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState('')
+  const record = query.data
+  const sourceImage = usePrivateImage(record?.image_url)
+  const gradcam = usePrivateImage(record?.gradcam_url)
+  const saveReview = async (event) => {
+    event.preventDefault(); setError(''); setWorking(true)
+    try {
+      await service.submitDoctorReview(user, screeningId, { review_status: status, doctor_assessed_grade: grade === '' ? null : Number(grade), review_notes: notes, patient_visible_summary: visibleSummary || null })
+      setNotes(''); setVisibleSummary('')
+      await Promise.all([client.invalidateQueries({ queryKey: ['doctor-screening', user.id, screeningId] }), client.invalidateQueries({ queryKey: ['doctor-review-queue', user.id] })])
+    } catch (requestError) { setError(requestError.message) } finally { setWorking(false) }
+  }
+  const savePlan = async (event) => {
+    event.preventDefault(); setError(''); setWorking(true)
+    try {
+      await service.createCarePlan(user, screeningId, { ...plan, follow_up_date: plan.follow_up_date || null })
+      setPlan({ assessment_summary: '', follow_up_recommendation: '', general_care_instructions: '', follow_up_date: '' })
+      await Promise.all([client.invalidateQueries({ queryKey: ['doctor-screening', user.id, screeningId] }), client.invalidateQueries({ queryKey: ['doctor-review-queue', user.id] }), client.invalidateQueries({ queryKey: ['patient-care-plans'] })])
+    } catch (requestError) { setError(requestError.message) } finally { setWorking(false) }
+  }
+  if (user?.role !== 'DOCTOR') return <FeatureUnavailable title="Doctor review" capability="doctor authorization" />
+  if (query.isLoading) return <PageContainer><Loading label="Loading authorized screening" /></PageContainer>
+  if (query.isError) return <PageContainer>{errorBlock(query.error, query.refetch)}</PageContainer>
+  const aiGrade = gradeFor(record.predicted_grade)
+  const scores = probabilityEntries(record.class_probabilities)
+  const field = 'mt-1 w-full rounded-control border border-input bg-white px-3 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-teal'
+  const report = record.report?.structured_findings || null
+  const reportInterpretation = report?.patient_friendly_interpretation || {}
+  return <PageContainer><Link to="/portal/doctor/reviews" className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-teal"><ArrowLeft size={15} /> Back to queue</Link><PageHeading eyebrow="Authorized clinical review" title={`Screening · ${record.patient_reference}`} description={`${new Date(record.screening_date).toLocaleString()} · ${record.eye_side} eye · ID ${record.prediction_id}`} />
+    <div className="mb-5 rounded-control border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">Research screening result. AI grade and scores are preserved as generated; they are not a diagnosis. Grad-CAM is an attention visualization and does not confirm lesions.</div>
+    <div className="grid gap-5 xl:grid-cols-2">
+      <Card className="border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">AI-generated screening data</CardTitle><p className="text-xs text-slate-500">{record.model_name} · {record.model_version} · {record.status}</p></CardHeader><CardContent><p className="font-semibold text-navy">{aiGrade ? `Grade ${aiGrade.grade} · ${aiGrade.name}` : 'Unclassified model output'}</p><div className="mt-3 space-y-2">{scores.length ? scores.map((score) => <div key={score.grade} className="flex justify-between rounded-control bg-slate-50 px-3 py-2 text-sm"><span>Grade {score.grade} · {score.label}</span><span>{(score.score * 100).toFixed(1)}% model score</span></div>) : <p className="text-sm text-slate-600">No class scores were returned.</p>}</div><div className="mt-4 space-y-2 rounded-control bg-clinic p-4 text-sm leading-6 text-slate-700"><strong>{record.interpretation.severity_label}</strong><p>{record.interpretation.patient_friendly_explanation}</p><p>{record.interpretation.clinical_summary}</p><p><strong>Next step:</strong> {record.interpretation.recommended_next_step}</p><p><strong>Workflow priority:</strong> {record.interpretation.review_priority}</p></div></CardContent></Card>
+      <Card className="border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Retinal images</CardTitle></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2"><div><p className="mb-2 text-xs font-semibold text-slate-600">Original image · {record.image_filename}</p><ImagePreview src={sourceImage} alt="Original retinal screening image" label={sourceImage ? 'Original retinal image' : 'Original image unavailable'} /></div><div><p className="mb-2 text-xs font-semibold text-slate-600">Grad-CAM · attention only</p><ImagePreview src={gradcam} alt="Grad-CAM attention visualization" label={gradcam ? 'Grad-CAM visualization' : 'Grad-CAM unavailable'} /></div></CardContent></Card>
+    </div>
+    <div className="mt-5 grid gap-5 xl:grid-cols-2">
+      <Card className="border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Doctor review</CardTitle><p className="text-xs text-slate-600">Your entry is recorded with your account identity and timestamp. Prior review events remain in the history.</p></CardHeader><CardContent><form onSubmit={saveReview} className="space-y-3"><label className="block text-sm font-medium text-slate-700">Review status<select className={field} value={status} onChange={(event) => setStatus(event.target.value)}><option value="IN_REVIEW">In review</option><option value="REVIEWED">Reviewed</option></select></label><label className="block text-sm font-medium text-slate-700">Doctor-assessed grade (separate from AI)<select className={field} value={grade} onChange={(event) => setGrade(event.target.value)}><option value="">Not recorded</option>{DR_GRADES.map(({ grade: value, short }) => <option key={value} value={value}>Grade {value} · {short}</option>)}</select></label><label className="block text-sm font-medium text-slate-700">Private clinical review notes<textarea className={field} rows={4} value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={10000} placeholder={status === 'REVIEWED' ? 'Required to complete the review' : 'Optional while review is in progress'} /></label><label className="block text-sm font-medium text-slate-700">Patient-visible review summary (optional)<textarea className={field} rows={3} value={visibleSummary} onChange={(event) => setVisibleSummary(event.target.value)} maxLength={5000} placeholder="Only this separate summary is returned to the patient" /></label><p className="text-xs leading-5 text-slate-500">Private notes are restricted to authorized doctors. Patients receive only the explicit patient-visible summary.</p>{error && <p role="alert" className="text-sm text-rose-700">{error}</p>}<Button disabled={working}>{working ? 'Saving review…' : 'Save review event'}</Button></form></CardContent></Card>
+      <Card className="border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Doctor-approved care plan</CardTitle><p className="text-xs leading-5 text-slate-600">This creates a doctor-authored follow-up plan, not a prescription. Do not enter medication orders or doses here.</p></CardHeader><CardContent><form onSubmit={savePlan} className="space-y-3">{[['assessment_summary', 'Assessment summary'], ['follow_up_recommendation', 'Follow-up recommendation'], ['general_care_instructions', 'General care instructions']].map(([key, label]) => <label key={key} className="block text-sm font-medium text-slate-700">{label}<textarea required className={field} rows={3} maxLength={10000} value={plan[key]} onChange={(event) => setPlan((value) => ({ ...value, [key]: event.target.value }))} /></label>)}<label className="block text-sm font-medium text-slate-700">Follow-up date (optional)<input type="date" className={field} value={plan.follow_up_date} onChange={(event) => setPlan((value) => ({ ...value, follow_up_date: event.target.value }))} /></label><Button variant="outline" disabled={working}>{working ? 'Saving care plan…' : 'Approve and share care plan'}</Button></form></CardContent></Card>
+    </div>
+    <Card className="mt-5 border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Review history</CardTitle></CardHeader><CardContent>{record.review_history.length ? <div className="space-y-3">{record.review_history.map((item) => <div key={item.id} className="rounded-control border border-slate-100 p-4"><div className="flex flex-wrap justify-between gap-2 text-sm"><strong className="text-navy">{item.doctor_name} · {item.review_status}{item.doctor_assessed_grade !== null ? ` · Doctor grade ${item.doctor_assessed_grade}` : ''}</strong><span className="text-xs text-slate-500">{new Date(item.created_at).toLocaleString()}</span></div>{item.review_notes && <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{item.review_notes}</p>}{item.patient_visible_summary && <p className="mt-2 rounded-control bg-clinic p-3 text-sm leading-6 text-slate-700"><strong>Patient-visible summary:</strong> {item.patient_visible_summary}</p>}</div>)}</div> : <p className="text-sm text-slate-600">No doctor review events have been recorded for this screening.</p>}</CardContent></Card>
+    {record.care_plans.length > 0 && <Card className="mt-5 border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Existing care plans</CardTitle></CardHeader><CardContent className="space-y-3">{record.care_plans.map((item) => <div key={item.id} className="rounded-control bg-clinic p-4 text-sm leading-6 text-slate-700"><p><strong>{item.doctor_name} · Approved {new Date(item.approved_at).toLocaleString()}</strong></p><p className="mt-2"><strong>Assessment:</strong> {item.assessment_summary}</p><p><strong>Follow-up:</strong> {item.follow_up_recommendation}</p><p><strong>General instructions:</strong> {item.general_care_instructions}</p>{item.follow_up_date && <p><strong>Follow-up date:</strong> {item.follow_up_date}</p>}</div>)}</CardContent></Card>}
+    {record.report && <Card className="mt-5 border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Backend-generated report</CardTitle><p className="text-xs text-slate-500">{record.report.title} · {record.report.status} · Version {record.report.version_number || 'unavailable'}</p></CardHeader><CardContent className="space-y-3 text-sm leading-6 text-slate-700"><p>{reportInterpretation.explanation || 'No patient-friendly explanation is present in this report.'}</p><p>{reportInterpretation.screening_summary || ''}</p><p><strong>Recommended next step:</strong> {reportInterpretation.recommended_next_step || 'Not included'}</p><p className="text-xs">This Gemini-generated educational report remains separate from this doctor review and care plan.</p></CardContent></Card>}
+  </PageContainer>
+}
+
+export function PatientTreatmentPlansPage() {
+  const query = usePortalQuery('patient-care-plans', (user, signal) => service.getPatientCarePlans(user, signal))
+  if (query.isLoading) return <PageContainer><Loading label="Loading doctor-approved care plans" /></PageContainer>
+  if (query.isError) return <PageContainer>{errorBlock(query.error, query.refetch)}</PageContainer>
+  return <PageContainer><PageHeading eyebrow="Patient workspace" title="Doctor-approved care plans" description="These plans are authored and approved by a doctor. They are separate from AI-generated education and screening results." />
+    {query.data.length === 0 ? <StateView title="No approved care plans" message="Doctor-approved plans appear here after your doctor adds one to an authorized screening. Private doctor review notes are not shown." /> : <div className="space-y-4">{query.data.map((plan) => <Card key={plan.id} className="border-slate-200 shadow-none"><CardHeader><CardTitle className="text-base text-navy">Care plan · {plan.patient_reference}</CardTitle><p className="text-xs text-slate-500">Approved by {plan.doctor_name} · {new Date(plan.approved_at).toLocaleString()}</p></CardHeader><CardContent className="space-y-3 text-sm leading-6 text-slate-700"><p><strong>Assessment:</strong> {plan.assessment_summary}</p><p><strong>Follow-up:</strong> {plan.follow_up_recommendation}</p><p><strong>General care instructions:</strong> {plan.general_care_instructions}</p>{plan.follow_up_date && <p><strong>Follow-up date:</strong> {new Date(`${plan.follow_up_date}T00:00:00`).toLocaleDateString()}</p>}<Link className="text-xs font-semibold text-teal hover:underline" to={`/portal/patient/screenings/${plan.prediction_id}`}>View related screening</Link><p className="text-xs text-slate-500">This plan is not an e-prescription. No medication or dose orders are issued here.</p></CardContent></Card>)}</div>}
+  </PageContainer>
+}
+
+export function DoctorTreatmentPage() { return <FeatureUnavailable title="Prescription workflow" capability="a separate prescription system with explicit doctor authorization and medication safety requirements" /> }
