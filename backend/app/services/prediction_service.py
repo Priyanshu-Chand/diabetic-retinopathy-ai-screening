@@ -11,7 +11,7 @@ from backend.app.models.retinal_image import RetinalImage
 from backend.app.models.prediction import Prediction
 from backend.app.services.image_storage import IMAGE_STORAGE_DIR
 
-from ai_engine.inference.predictor import predict_retinal_image
+from backend.app.services.model_inference import predict_retinal_image
 
 
 def create_prediction(
@@ -53,7 +53,7 @@ def create_prediction(
     if not image_path.is_file():
         raise ValueError("Stored retinal image file not found.")
 
-    # 4. Run EfficientNet-B0 V2 inference.
+    # 4. Run the configured trained model. Model identity is persisted below.
     started_at = datetime.now(timezone.utc)
 
     result = predict_retinal_image(image_path)

@@ -9,7 +9,7 @@ from backend.app.models.patient import Patient
 from backend.app.models.retinal_image import RetinalImage
 from backend.app.models.prediction import Prediction
 from backend.app.services.image_storage import IMAGE_STORAGE_DIR
-from ai_engine.explainability.gradcam import generate_gradcam
+from backend.app.services.model_inference import generate_gradcam_for_prediction
 
 
 def generate_and_save_gradcam(
@@ -53,7 +53,7 @@ def generate_and_save_gradcam(
         raise ValueError("Stored retinal image file not found.")
 
     # Generate the Grad-CAM visualization.
-    result = generate_gradcam(image_path)
+    result = generate_gradcam_for_prediction(image_path, prediction.model_name)
 
     # Save the generated file path against this prediction.
     prediction.gradcam_path = result["gradcam_path"]

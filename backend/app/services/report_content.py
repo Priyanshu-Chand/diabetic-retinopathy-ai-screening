@@ -90,11 +90,15 @@ def assemble_report(
     prediction: Mapping[str, Any], interpretation: Mapping[str, Any],
     educational_information: list[dict[str, Any]],
     retrieved_sources: list[dict[str, Any]],
+    patient_details: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     grade = prediction.get("predicted_grade")
     if not isinstance(grade, int) or isinstance(grade, bool) or grade not in range(5):
         raise ReportValidationError("A report requires a stored prediction grade from 0 through 4.")
     class_scores = validate_model_scores(prediction.get("class_probabilities"))
+    predicted_model_score = float(class_scores[DR_CLASS_NAMES[grade]])
+    personal_details = dict(patient_details or {})
+    personal_details.setdefault("patient_reference", patient_reference)
     source_by_chunk = {str(item["chunk_id"]): item for item in retrieved_sources}
     cited_ids = list(dict.fromkeys(
         chunk_id
@@ -124,6 +128,7 @@ def assemble_report(
         "report_id": report_id,
         "report_created_at": created_at,
         "patient_reference": patient_reference,
+        "patient_details": personal_details,
         "prediction_id": str(prediction["id"]),
         "retinal_image_id": str(prediction["retinal_image_id"]),
         "eye_side": prediction.get("eye_side") or "UNKNOWN",
@@ -133,6 +138,13 @@ def assemble_report(
             "predicted_grade": grade,
             "severity_label": interpretation["severity_label"],
             "class_scores": class_scores,
+            "predicted_class_model_score": predicted_model_score,
+            "score_threshold_percent": 75,
+            "score_above_threshold": predicted_model_score > 0.75,
+            "score_notice": (
+                "This per-image model score is not model accuracy or a clinically validated confidence. "
+                "Qualified clinician review is required for every result; the AI does not issue prescriptions."
+            ),
         },
         "patient_friendly_interpretation": {
             "explanation": interpretation["patient_friendly_explanation"],

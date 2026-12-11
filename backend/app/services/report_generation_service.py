@@ -134,6 +134,15 @@ def generate_or_get_patient_report(
             report_id=str(uuid.uuid4()),
             created_at=datetime.now(timezone.utc).isoformat(),
             patient_reference=patient.patient_code,
+            patient_details={
+                "full_name": getattr(getattr(patient, "user", None), "full_name", None),
+                "patient_reference": patient.patient_code,
+                "date_of_birth": (
+                    patient.date_of_birth.isoformat()
+                    if getattr(patient, "date_of_birth", None) else None
+                ),
+                "gender": getattr(patient, "gender", None),
+            },
             prediction={
                 "id": prediction.id,
                 "retinal_image_id": prediction.retinal_image_id,

@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     KNOWLEDGE_MIN_SIMILARITY: float = Field(default=0.35, ge=-1, le=1)
     REPORT_STORAGE_DIR: str = "backend/storage/reports"
     REPORT_MAX_RETRIEVED_SOURCES: int = Field(default=5, ge=1, le=20)
+    # Mona is the active trained model; EfficientNet remains selectable for existing deployments.
+    DR_MODEL_PROVIDER: str = "mona_resnet50_cbam"
+    MONA_CHECKPOINT_PATH: str = "../Diabetic-Retinopathy-Mona/checkpoints/best_model.pt"
 
     @model_validator(mode="after")
     def validate_knowledge_configuration(self):
@@ -44,6 +47,14 @@ class Settings(BaseSettings):
         if self.GEMINI_EMBEDDING_DIMENSION != 384:
             raise ValueError("GEMINI_EMBEDDING_DIMENSION must remain 384 until the vector schema is migrated.")
         return self
+
+    @field_validator("DR_MODEL_PROVIDER")
+    @classmethod
+    def validate_dr_model_provider(cls, value: str) -> str:
+        provider = value.strip().lower()
+        if provider not in {"mona_resnet50_cbam", "efficientnet_b0"}:
+            raise ValueError("DR_MODEL_PROVIDER must be mona_resnet50_cbam or efficientnet_b0.")
+        return provider
 
     @field_validator("DATABASE_URL")
     @classmethod

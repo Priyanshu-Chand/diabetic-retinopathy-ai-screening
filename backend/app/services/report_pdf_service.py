@@ -59,6 +59,27 @@ def create_report_pdf(report: Report, version: ReportVersion) -> Path:
             Paragraph("AI Diabetic Retinopathy Screening Report", styles["Heading2"]),
             Spacer(1, 5 * mm),
         ]
+        patient = data.get("patient_details") or {}
+        story.append(Paragraph("Patient details", styles["RetinaSection"]))
+        patient_rows = [
+            ["Full name", patient.get("full_name") or "Not recorded"],
+            ["Patient reference", patient.get("patient_reference") or data.get("patient_reference", "Unavailable")],
+            ["Date of birth", patient.get("date_of_birth") or "Not recorded"],
+            ["Gender", patient.get("gender") or "Not recorded"],
+        ]
+        patient_table = Table(
+            [[Paragraph(f"<b>{escape(str(label))}</b>", styles["RetinaBody"]),
+              Paragraph(escape(str(value)), styles["RetinaBody"])] for label, value in patient_rows],
+            colWidths=[42 * mm, 130 * mm], hAlign="LEFT",
+        )
+        patient_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#edf5f5")),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#d5e0e9")),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 7),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+        ]))
+        story.append(patient_table)
         screening = [
             ["Report ID", data.get("report_id", str(report.id))],
             ["Created", data.get("report_created_at", "Unavailable")],
@@ -100,6 +121,18 @@ def create_report_pdf(report: Report, version: ReportVersion) -> Path:
             ("LEFTPADDING", (0, 0), (-1, -1), 7),
         ]))
         story.append(score_table)
+        model_score = result.get("predicted_class_model_score")
+        if isinstance(model_score, (int, float)) and not isinstance(model_score, bool):
+            threshold_met = model_score > 0.75
+            story.append(Paragraph(
+                f"<b>Predicted-class model score:</b> {model_score * 100:.1f}% "
+                f"({'above' if threshold_met else 'at or below'} the 75% display threshold).",
+                styles["RetinaBody"],
+            ))
+            story.append(Paragraph(
+                escape(result.get("score_notice") or "This model score is not dataset accuracy or a clinically validated confidence. Qualified clinician review is required."),
+                styles["RetinaBody"],
+            ))
 
         interpretation = data.get("patient_friendly_interpretation", {})
         story.append(Paragraph("Patient-friendly interpretation", styles["RetinaSection"]))
